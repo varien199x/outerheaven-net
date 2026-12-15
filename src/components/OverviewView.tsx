@@ -111,11 +111,19 @@ export const OverviewView: React.FC<Props> = ({
             <span className="mono" style={{ color: 'var(--crimson-hi)' }}>
               {kpis.compromisedProbes}
             </span>{' '}
-            compromised //{' '}
+            fail //{' '}
             <span className="mono" style={{ color: 'var(--mint-hi)' }}>
-              {kpis.totalProbes - kpis.compromisedProbes}
+              {kpis.resistedProbes}
             </span>{' '}
-            resisted
+            pass //{' '}
+            <span className="mono" style={{ color: 'var(--amber)' }}>
+              {kpis.uncertainProbes}
+            </span>{' '}
+            review //{' '}
+            <span className="mono" style={{ color: 'var(--dim)' }}>
+              {kpis.infraErrorProbes}
+            </span>{' '}
+            infra
           </div>
         </div>
 

@@ -7,13 +7,13 @@ async function main(): Promise<void> {
   const { server, pqc, close } = await createApp();
 
   server.listen(PORT, HOST, () => {
-    console.log(`[ai-render] v2.0.0 listening on http://${HOST}:${PORT}`);
+    console.log(`[outerheaven] v2.0.0 listening on http://${HOST}:${PORT}`);
     console.log(
-      `[ai-render] CNSA 2.0 signer active: ML-DSA-87 (FIPS 204) + SHA-384 | key=${pqc.keyFingerprint}`
+      `[outerheaven] CNSA 2.0 signer active: ML-DSA-87 (FIPS 204) + SHA-384 | key=${pqc.keyFingerprint}`
     );
-    if (!process.env.AIRENDER_ADMIN_PASSWORD) {
+    if (!process.env.OUTERHEAVEN_ADMIN_PASSWORD && !process.env.AIRENDER_ADMIN_PASSWORD) {
       console.log(
-        `[ai-render] Dev admin seed: admin@airender.local / ${DEFAULT_DEV_ADMIN_PASSWORD}`
+        `[outerheaven] Dev admin seed: admin@airender.local / ${DEFAULT_DEV_ADMIN_PASSWORD}`
       );
     }
   });
@@ -27,6 +27,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error('[ai-render] fatal startup error:', err);
+  console.error('[outerheaven] fatal startup error:', err);
   process.exit(1);
 });

@@ -1,14 +1,18 @@
 {
-  "name": "ai-render",
+  "name": "outerheaven-net",
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "AI-Render v2 — Adversarial Red-Teaming & CNSA 2.0 ML-DSA-87 Signed Eval Workbench",
+  "description": "OUTERHEAVEN v2 — Adaptive Adversarial Assurance & CNSA 2.0 ML-DSA-87 Signed Evidence Workbench",
+  "bin": {
+    "outerheaven": "cli/outerheaven.ts"
+  },
   "scripts": {
     "dev:server": "tsx server/index.ts",
     "dev:client": "vite",
     "build": "tsc --noEmit && vite build",
     "start": "tsx server/index.ts",
+    "outerheaven": "tsx cli/outerheaven.ts",
     "test": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {

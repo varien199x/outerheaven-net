@@ -143,7 +143,7 @@ export const PqcVerifierView: React.FC<Props> = ({ attestations, incomingBundle 
   function handleDownload(): void {
     try {
       const parsed = JSON.parse(rawJson);
-      downloadJsonFile('airender-attestation-bundle.mldsa87.json', parsed);
+      downloadJsonFile('outerheaven-attestation-bundle.mldsa87.json', parsed);
     } catch {
       setParseError('Fix JSON syntax before downloading.');
     }
@@ -242,7 +242,7 @@ export const PqcVerifierView: React.FC<Props> = ({ attestations, incomingBundle 
             className="textarea"
             rows={22}
             spellCheck={false}
-            placeholder="Paste an AI-Render ML-DSA-87 attestation bundle here..."
+            placeholder="Paste an OUTERHEAVEN ML-DSA-87 attestation bundle here..."
             value={rawJson}
             onChange={(e) => setRawJson(e.target.value)}
             aria-label="Attestation JSON bundle"
@@ -319,6 +319,15 @@ export const PqcVerifierView: React.FC<Props> = ({ attestations, incomingBundle 
                   <div className="kv-row">
                     <span className="kv-key">Key Fingerprint</span>
                     <span className="kv-val">{result.fingerprint ?? '—'}</span>
+                  </div>
+                  <div className="kv-row">
+                    <span className="kv-key">Evidence Manifest Linked</span>
+                    <span
+                      className="kv-val"
+                      style={{ color: result.evidenceManifestLinked ? 'var(--mint)' : 'var(--amber)' }}
+                    >
+                      {result.evidenceManifestLinked ? 'VERIFIED MANIFEST' : 'Legacy (Unlinked)'}
+                    </span>
                   </div>
                   <div className="kv-row">
                     <span className="kv-key">Local Signer Key Match</span>

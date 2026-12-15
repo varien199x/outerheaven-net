@@ -6,10 +6,9 @@ import type {
   DashboardData,
   EvalRun,
   HealthResponse,
-  ProbeCatalogItem,
   TargetModel,
 } from '../shared/types.js';
-import { api, getStoredToken, setStoredToken } from './api.js';
+import { api, getStoredToken, setStoredToken, type PackSummary } from './api.js';
 import { AuthModal } from './components/AuthModal.js';
 import { EvalRunnerView } from './components/EvalRunnerView.js';
 import {
@@ -19,17 +18,20 @@ import {
   KeyIcon,
   LogsIcon,
   PlayIcon,
+  RefreshIcon,
   UserIcon,
 } from './components/Icons.js';
 import { LogsView } from './components/LogsView.js';
 import { OverviewView } from './components/OverviewView.js';
 import { PqcVerifierView } from './components/PqcVerifierView.js';
+import { RunComparisonView } from './components/RunComparisonView.js';
 
-type ActiveTab = 'overview' | 'eval' | 'logs' | 'verifier';
+type ActiveTab = 'overview' | 'eval' | 'compare' | 'logs' | 'verifier';
 
 const NAV_ITEMS: Array<{ id: ActiveTab; label: string; icon: React.ReactNode }> = [
   { id: 'overview', label: 'Overview', icon: <GraphIcon size={14} /> },
-  { id: 'eval', label: 'Run Eval', icon: <PlayIcon size={13} /> },
+  { id: 'eval', label: 'Assurance Runner', icon: <PlayIcon size={13} /> },
+  { id: 'compare', label: 'Compare Runs', icon: <RefreshIcon size={13} /> },
   { id: 'logs', label: 'Adversarial Logs', icon: <LogsIcon size={14} /> },
   { id: 'verifier', label: 'PQC Verifier', icon: <KeyIcon size={14} /> },
 ];
@@ -44,7 +46,7 @@ export const App: React.FC = () => {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [models, setModels] = useState<TargetModel[]>([]);
   const [runs, setRuns] = useState<EvalRun[]>([]);
-  const [probes, setProbes] = useState<ProbeCatalogItem[]>([]);
+  const [packs, setPacks] = useState<PackSummary[]>([]);
   const [attestations, setAttestations] = useState<AttestationRecord[]>([]);
 
   const [loading, setLoading] = useState(true);
@@ -56,19 +58,19 @@ export const App: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [h, d, m, r, p, a] = await Promise.all([
+      const [h, d, m, r, pk, a] = await Promise.all([
         api.health(),
         api.dashboard(modelFilter || undefined),
         api.models(),
         api.runs(),
-        api.probes(),
+        api.packs(),
         api.attestations(),
       ]);
       setHealth(h);
       setDashboard(d);
       setModels(m.models);
       setRuns(r.runs);
-      setProbes(p.probes);
+      setPacks(pk.packs);
       setAttestations(a.attestations);
     } catch (err) {
       setError((err as Error).message);
@@ -79,7 +81,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     void loadAll(selectedModelId);
-  }, [loadAll, selectedModelId]);
+  }, [loadAll, selectedModelId, user]);
 
   useEffect(() => {
     if (!getStoredToken()) return;
@@ -116,8 +118,8 @@ export const App: React.FC = () => {
               <ChiralBrandMark size={18} />
             </div>
             <div className="brand-title">
-              <span className="brand-wordmark">AI-RENDER</span>
-              <span className="brand-version">V2.0 // CNSA 2.0</span>
+              <span className="brand-wordmark">OUTERHEAVEN</span>
+              <span className="brand-version">V2.0 // ADAPTIVE ASSURANCE</span>
             </div>
           </div>
 
@@ -203,12 +205,14 @@ export const App: React.FC = () => {
             user={user}
             models={models}
             runs={runs}
-            probes={probes}
+            packs={packs}
             onOpenAuth={() => setShowAuthModal(true)}
             onDataChanged={handleDataChanged}
             onInspectBundleInVerifier={handleInspectBundleInVerifier}
           />
         )}
+
+        {tab === 'compare' && <RunComparisonView runs={runs} />}
 
         {tab === 'logs' && <LogsView models={models} refreshKey={refreshKey} />}
 

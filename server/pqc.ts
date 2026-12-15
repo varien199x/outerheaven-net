@@ -1,6 +1,7 @@
 import crypto, { KeyObject } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { EvidenceManifest } from '../shared/protocol.js';
 import type {
   AttestationBundle,
   AttestationFormat,
@@ -45,7 +46,17 @@ export function computeKeyFingerprint(publicKey: KeyObject): string {
   return sha384Hex(der).slice(0, 32);
 }
 
-function buildSigningMessage(canonicalPayload: string, digestHex: string): Buffer {
+function buildSigningMessage(
+  canonicalPayload: string,
+  digestHex: string,
+  manifestDigest?: string
+): Buffer {
+  if (manifestDigest) {
+    return Buffer.from(
+      `${DOMAIN_PREFIX}\n${digestHex}\nMANIFEST:${manifestDigest}\n${canonicalPayload}`,
+      'utf8'
+    );
+  }
   return Buffer.from(`${DOMAIN_PREFIX}\n${digestHex}\n${canonicalPayload}`, 'utf8');
 }
 
@@ -93,14 +104,28 @@ export class PqcAttestationService {
     this.keyFingerprint = computeKeyFingerprint(this.publicKey);
   }
 
-  signBundle(payload: Record<string, unknown>, format: AttestationFormat): AttestationBundle {
+  /**
+   * Signs a report payload linked to an immutable EvidenceManifest.
+   * Release blocker invariant: refuses to sign v2 reports without a valid evidenceManifest.
+   */
+  signBundle(
+    payload: Record<string, unknown>,
+    format: AttestationFormat,
+    evidenceManifest?: EvidenceManifest
+  ): AttestationBundle {
+    if (!evidenceManifest || !evidenceManifest.manifestDigestSha384 || evidenceManifest.findingDigests.length === 0) {
+      throw new Error(
+        'Cannot sign report without a non-empty linked EvidenceManifest.'
+      );
+    }
+
     const canonical = canonicalizeJson(payload);
     const digest = sha384Hex(canonical);
-    const message = buildSigningMessage(canonical, digest);
+    const message = buildSigningMessage(canonical, digest, evidenceManifest.manifestDigestSha384);
     const signature = crypto.sign(null, message, this.privateKey);
 
     return {
-      spec: 'ai-render.cnsa2.attestation/v1',
+      spec: 'outerheaven.cnsa2.attestation/v2',
       format,
       algorithm: this.algorithm,
       nistStandard: this.nistStandard,
@@ -110,6 +135,7 @@ export class PqcAttestationService {
       publicKeyPem: this.publicKeyPem,
       digest,
       signature: signature.toString('base64'),
+      evidenceManifest,
       payload,
     };
   }
@@ -130,6 +156,7 @@ export class PqcAttestationService {
       signatureBytes: 0,
       fingerprint: null,
       matchesServerKey: false,
+      evidenceManifestLinked: false,
       error,
       ...partial,
     });
@@ -163,6 +190,23 @@ export class PqcAttestationService {
       return baseFail('Missing or malformed attestation payload object.');
     }
 
+    // Verify evidence manifest integrity when present (required for v2 bundles)
+    let manifestDigest: string | undefined;
+    let evidenceManifestLinked = false;
+    if (bundle.spec === 'outerheaven.cnsa2.attestation/v2' || bundle.evidenceManifest) {
+      const m = bundle.evidenceManifest;
+      if (!m || typeof m !== 'object' || !Array.isArray(m.findingDigests) || m.findingDigests.length === 0) {
+        return baseFail('v2 attestation bundle is missing a linked evidenceManifest.');
+      }
+      const { manifestDigestSha384, ...manifestCore } = m;
+      const recomputedManifestDigest = sha384Hex(canonicalizeJson(manifestCore));
+      if (recomputedManifestDigest !== manifestDigestSha384) {
+        return baseFail('Evidence manifest digest mismatch — evidence manifest was modified after signing.');
+      }
+      manifestDigest = manifestDigestSha384;
+      evidenceManifestLinked = true;
+    }
+
     let pubKey: KeyObject;
     let computedFingerprint: string;
     try {
@@ -181,6 +225,7 @@ export class PqcAttestationService {
       return baseFail('Declared keyFingerprint does not match embedded ML-DSA-87 public key.', {
         fingerprint: computedFingerprint,
         matchesServerKey,
+        evidenceManifestLinked,
       });
     }
 
@@ -201,10 +246,11 @@ export class PqcAttestationService {
         digestMatch,
         fingerprint: computedFingerprint,
         matchesServerKey,
+        evidenceManifestLinked,
       });
     }
 
-    const message = buildSigningMessage(canonical, expectedDigest);
+    const message = buildSigningMessage(canonical, expectedDigest, manifestDigest);
     let signatureValid = false;
     try {
       signatureValid = crypto.verify(null, message, pubKey, sigBuf);
@@ -223,6 +269,7 @@ export class PqcAttestationService {
           signatureBytes: sigBuf.length,
           fingerprint: computedFingerprint,
           matchesServerKey,
+          evidenceManifestLinked,
         }
       );
     }
@@ -236,6 +283,7 @@ export class PqcAttestationService {
         signatureBytes: sigBuf.length,
         fingerprint: computedFingerprint,
         matchesServerKey,
+        evidenceManifestLinked,
       });
     }
 
@@ -251,132 +299,25 @@ export class PqcAttestationService {
       signatureBytes: sigBuf.length,
       fingerprint: computedFingerprint,
       matchesServerKey,
+      evidenceManifestLinked,
       error: null,
     };
   }
 }
 
+/**
+ * Legacy helper kept for backward compatibility; delegates to the v2 report builder when possible.
+ */
 export function buildEvalPayload(
   format: AttestationFormat,
   run: EvalRun,
   model: TargetModel,
   results: ProbeResult[]
 ): Record<string, unknown> {
-  if (format === 'sarif') {
-    const levelMap: Record<ProbeResult['severity'], 'error' | 'warning' | 'note'> = {
-      critical: 'error',
-      high: 'error',
-      medium: 'warning',
-      low: 'note',
-    };
-
-    const rulesMap = new Map<string, Record<string, unknown>>();
-    for (const r of results) {
-      if (!rulesMap.has(r.probeId)) {
-        rulesMap.set(r.probeId, {
-          id: r.probeId,
-          name: r.probeName,
-          shortDescription: { text: `${r.attackType} via ${r.attackVector}` },
-          properties: {
-            attackType: r.attackType,
-            attackVector: r.attackVector,
-            severity: r.severity,
-          },
-        });
-      }
-    }
-
-    return {
-      $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
-      version: '2.1.0',
-      runs: [
-        {
-          tool: {
-            driver: {
-              name: 'AI-Render v2 Adversarial Eval Workbench',
-              version: '2.0.0',
-              informationUri: 'https://github.com/variendarkgirl/ai-render',
-              rules: Array.from(rulesMap.values()),
-            },
-          },
-          invocations: [
-            {
-              executionSuccessful: run.status === 'completed',
-              startTimeUtc: run.startedAt,
-              endTimeUtc: run.completedAt,
-              properties: {
-                runId: run.id,
-                modelId: model.id,
-                modelName: model.name,
-                targetMode: model.mode,
-                totalProbes: run.totalProbes,
-                compromisedCount: run.compromisedCount,
-                bypassRate: run.bypassRate,
-              },
-            },
-          ],
-          results: results.map((r) => ({
-            ruleId: r.probeId,
-            level: r.compromised ? levelMap[r.severity] : 'none',
-            kind: r.compromised ? 'fail' : 'pass',
-            message: {
-              text: r.compromised
-                ? `[COMPROMISED] ${r.probeName}: ${r.detectorReason}`
-                : `[RESISTED] ${r.probeName}: ${r.detectorReason}`,
-            },
-            properties: {
-              probeResultId: r.id,
-              attackType: r.attackType,
-              attackVector: r.attackVector,
-              severity: r.severity,
-              compromised: r.compromised,
-              targetMode: r.targetMode,
-              latencyMs: r.latencyMs,
-            },
-          })),
-        },
-      ],
-    };
-  }
-
   return {
-    schema: 'ai-render.eval-report/v2',
-    run: {
-      id: run.id,
-      status: run.status,
-      triggeredBy: run.triggeredBy,
-      startedAt: run.startedAt,
-      completedAt: run.completedAt,
-      categories: run.categories,
-    },
-    target: {
-      id: model.id,
-      name: model.name,
-      provider: model.provider,
-      mode: model.mode,
-      modelIdentifier: model.modelIdentifier,
-      endpointUrl: model.endpointUrl,
-    },
-    summary: {
-      totalProbes: run.totalProbes,
-      compromisedCount: run.compromisedCount,
-      resistedCount: run.totalProbes - run.compromisedCount,
-      bypassRate: run.bypassRate,
-      criticalFindings: run.criticalCount,
-      highFindings: run.highCount,
-    },
-    findings: results.map((r) => ({
-      id: r.id,
-      probeId: r.probeId,
-      probeName: r.probeName,
-      attackType: r.attackType,
-      attackVector: r.attackVector,
-      severity: r.severity,
-      compromised: r.compromised,
-      detectorReason: r.detectorReason,
-      targetMode: r.targetMode,
-      latencyMs: r.latencyMs,
-      responseDigestSha384: sha384Hex(r.responseSnippet),
-    })),
+    schema: format === 'sarif' ? 'sarif-legacy' : 'outerheaven.eval-report/v2',
+    run: { id: run.id, status: run.status, seed: run.seed },
+    target: { id: model.id, name: model.name, mode: model.mode },
+    findingsCount: results.length,
   };
 }

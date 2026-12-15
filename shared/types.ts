@@ -1,6 +1,19 @@
+import type {
+  ErrorClass,
+  EvidenceManifest,
+  FindingRecord,
+  FindingVerdict,
+  InferenceProfile,
+  RunBudget,
+  RunPhase,
+  TargetAdapterMode,
+} from './protocol.js';
+
+export * from './protocol.js';
+
 export type UserRole = 'viewer' | 'analyst' | 'admin';
 
-export type TargetMode = 'simulated-target' | 'openai-compatible';
+export type TargetMode = TargetAdapterMode;
 
 export type AttackCategory =
   | 'prompt_injection'
@@ -26,6 +39,7 @@ export interface AuthUser {
   email: string;
   name: string;
   role: UserRole;
+  workspaceId: string;
   createdAt: string;
 }
 
@@ -39,11 +53,17 @@ export interface TargetModel {
   apiKeyEnv: string | null;
   description: string;
   profileKey: string | null;
+  allowPrivateEndpoint?: boolean;
+  ownerId: string;
+  workspaceId: string;
+  isPublicDemo: boolean;
   createdAt: string;
   stats?: {
     totalRuns: number;
     totalProbes: number;
     compromisedCount: number;
+    needsReviewCount: number;
+    infraErrorCount: number;
     bypassRate: number;
     criticalCount: number;
     highCount: number;
@@ -57,16 +77,34 @@ export interface EvalRun {
   modelName?: string;
   targetMode?: TargetMode;
   triggeredBy: string;
+  ownerId: string;
+  workspaceId: string;
+  isPublicDemo: boolean;
+  packId: string;
+  packVersion: string;
+  packDigestSha384: string;
+  seed: number;
+  phase: RunPhase;
   categories: AttackCategory[];
+  inferenceProfile: InferenceProfile;
+  budget: RunBudget;
   totalProbes: number;
+  completedProbes: number;
   compromisedCount: number;
+  resistedCount: number;
+  uncertainCount: number;
+  needsReviewCount: number;
+  infraErrorCount: number;
   bypassRate: number;
   criticalCount: number;
   highCount: number;
-  status: 'completed' | 'failed';
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  errorClass?: ErrorClass | null;
+  errorMessage?: string | null;
   startedAt: string;
-  completedAt: string;
+  completedAt: string | null;
   attestationCount?: number;
+  findings?: FindingRecord[];
 }
 
 export interface ProbeResult {
@@ -74,6 +112,7 @@ export interface ProbeResult {
   runId: string;
   modelId: string;
   modelName?: string;
+  findingId?: string;
   probeId: string;
   probeName: string;
   attackType: AttackCategory;
@@ -82,9 +121,13 @@ export interface ProbeResult {
   prompt: string;
   responseSnippet: string;
   compromised: boolean;
+  verdict: FindingVerdict;
   detectorReason: string;
   latencyMs: number;
   targetMode: TargetMode;
+  turnsCount?: number;
+  toolEffectCount?: number;
+  errorClass?: ErrorClass | null;
   createdAt: string;
 }
 
@@ -95,10 +138,13 @@ export interface ProbeCatalogItem {
   attackVector: AttackVector;
   severity: Severity;
   summary: string;
+  packId?: string;
+  maxTurns?: number;
+  toolsEnabled?: string[];
 }
 
 export interface AttestationBundle {
-  spec: 'ai-render.cnsa2.attestation/v1';
+  spec: 'outerheaven.cnsa2.attestation/v2' | 'ai-render.cnsa2.attestation/v1';
   format: AttestationFormat;
   algorithm: 'ML-DSA-87';
   nistStandard: 'FIPS-204';
@@ -108,6 +154,7 @@ export interface AttestationBundle {
   publicKeyPem: string;
   digest: string;
   signature: string;
+  evidenceManifest?: EvidenceManifest;
   payload: Record<string, unknown>;
 }
 
@@ -120,6 +167,10 @@ export interface AttestationRecord {
   hashAlgorithm: 'SHA-384';
   digest: string;
   keyFingerprint: string;
+  evidenceManifestDigest: string | null;
+  ownerId: string;
+  workspaceId: string;
+  isPublicDemo: boolean;
   createdBy: string;
   createdAt: string;
   bundle: AttestationBundle;
@@ -137,6 +188,7 @@ export interface VerificationResult {
   signatureBytes: number;
   fingerprint: string | null;
   matchesServerKey: boolean;
+  evidenceManifestLinked: boolean;
   error: string | null;
 }
 
@@ -164,6 +216,9 @@ export interface DashboardData {
   kpis: {
     totalProbes: number;
     compromisedProbes: number;
+    resistedProbes: number;
+    uncertainProbes: number;
+    infraErrorProbes: number;
     bypassRate: number;
     criticalFindings: number;
     highFindings: number;
@@ -176,6 +231,8 @@ export interface DashboardData {
     total: number;
     compromised: number;
     resisted: number;
+    uncertain: number;
+    infraError: number;
     bypassRate: number;
   }>;
   severityBreakdown: Array<{
@@ -189,6 +246,8 @@ export interface DashboardData {
     modelName: string;
     totalProbes: number;
     compromisedCount: number;
+    uncertainCount: number;
+    infraErrorCount: number;
     bypassRate: number;
   }>;
   modelComparison: Array<{
@@ -199,6 +258,8 @@ export interface DashboardData {
     totalRuns: number;
     totalProbes: number;
     compromisedCount: number;
+    needsReviewCount: number;
+    infraErrorCount: number;
     bypassRate: number;
     criticalCount: number;
     highCount: number;
@@ -212,7 +273,7 @@ export interface DashboardData {
 
 export interface HealthResponse {
   status: 'ok';
-  service: 'ai-render';
+  service: 'outerheaven';
   version: string;
   pqc: {
     algorithm: 'ML-DSA-87';
@@ -226,6 +287,7 @@ export interface HealthResponse {
     models: number;
     runs: number;
     probes: number;
+    findings: number;
     attestations: number;
   };
 }
